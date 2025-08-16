@@ -1,0 +1,380 @@
+<?php
+session_start();
+require 'db_connect.php';
+
+if (!isset($_SESSION["user"])) {
+    header("Location: login.php");
+    exit;
+}
+
+$user_id = $_SESSION["user"];
+
+// Fetch watchlist items with details
+$watchlistStmt = $pdo->prepare("
+    SELECT w.*, 
+           COALESCE(m.title, s.title) AS title,
+           COALESCE(m.poster, s.poster) AS poster,
+           COALESCE(m.rating, s.rating) AS rating,
+           COALESCE(m.year, s.year) AS year,
+           COALESCE(m.genre, s.genre) AS genre,
+           COALESCE(m.trailer_link, s.trailer_link) AS trailer_link,
+           w.item_type
+    FROM watchlist w
+    LEFT JOIN movies m ON w.item_id = m.id AND w.item_type = 'movie'
+    LEFT JOIN shows s ON w.item_id = s.id AND w.item_type = 'show'
+    WHERE w.user_id = ?
+");
+$watchlistStmt->execute([$user_id]);
+$watchlistItems = $watchlistStmt->fetchAll();
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamFlix - My Watchlist</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #e50914;
+            --dark: #141414;
+            --light: #f5f5f5;
+            --gray: #808080;
+        }
+        
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: var(--dark);
+            color: var(--light);
+            min-height: 100vh;
+        }
+        
+        .navbar {
+            background-color: var(--dark);
+            padding: 15px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .navbar-brand {
+            font-weight: 700;
+            font-size: 1.8rem;
+            color: var(--primary) !important;
+        }
+        
+        .nav-link {
+            color: var(--light) !important;
+            font-weight: 500;
+            margin: 0 10px;
+        }
+        
+        .nav-link.active {
+            color: var(--primary) !important;
+            font-weight: 600;
+        }
+        
+        .hero {
+            height: 40vh;
+            background-size: cover;
+            background-position: center;
+            display: flex;
+            align-items: center;
+            position: relative;
+            margin-bottom: 40px;
+        }
+        
+        .hero-content {
+            z-index: 2;
+            max-width: 600px;
+        }
+        
+        .hero h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            margin-bottom: 20px;
+        }
+        
+        .section-title {
+            font-weight: 600;
+            margin-bottom: 20px;
+            position: relative;
+            padding-bottom: 10px;
+        }
+        
+        .section-title::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 50px;
+            height: 3px;
+            background-color: var(--primary);
+        }
+        
+        .watchlist-grid .row {
+            display: flex;
+            flex-wrap: wrap;
+            margin-right: -15px;
+            margin-left: -15px;
+        }
+        
+        .watchlist-item {
+            padding: 0 15px;
+            margin-bottom: 30px;
+        }
+        
+        .watchlist-card {
+            background-color: #1a1a1a;
+            border-radius: 8px;
+            overflow: hidden;
+            transition: transform 0.3s ease;
+            position: relative;
+            height: 100%;
+        }
+        
+        .watchlist-card:hover {
+            transform: scale(1.03);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+        
+        .poster-container {
+            height: 0;
+            padding-bottom: 150%;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .poster-container img {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.3s ease;
+        }
+        
+        .watchlist-card:hover img {
+            transform: scale(1.05);
+        }
+        
+        .card-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 50%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            z-index: 1;
+        }
+        
+        .watchlist-card:hover .card-overlay {
+            opacity: 1;
+        }
+        
+        .card-body {
+            position: relative;
+            z-index: 2;
+            padding: 15px;
+        }
+        
+        .card-title {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .rating {
+            color: var(--primary);
+        }
+        
+        .year-info {
+            font-size: 0.85rem;
+            color: var(--gray);
+            margin-bottom: 5px;
+        }
+        
+        .btn-watch {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 5px 15px;
+            font-size: 0.8rem;
+        }
+        
+        .btn-remove {
+            background-color: transparent;
+            color: white;
+            border: 1px solid white;
+            padding: 5px 10px;
+            font-size: 0.8rem;
+        }
+        
+        .item-badge {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background-color: var(--primary);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            z-index: 5;
+        }
+        
+        footer {
+            background-color: #000;
+            padding: 50px 0 20px;
+            margin-top: 50px;
+        }
+        
+        .empty-watchlist {
+            text-align: center;
+            padding: 50px 0;
+        }
+        
+        .empty-watchlist i {
+            font-size: 5rem;
+            color: var(--gray);
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container">
+            <a class="navbar-brand" href="main.php">STREAMFLIX</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="main.php">Movies</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="shows.php">TV Shows</a>
+                    </li>
+                    <!-- <li class="nav-item">
+                        <a class="nav-link" href="#">Movies</a>
+                    </li> -->
+                    <li class="nav-item">
+                        <a class="nav-link active" href="watchlist.php">My Watchlist</a>
+                    </li>
+                </ul>
+                <div class="d-flex">
+                    <?php if (isset($_SESSION["user"])): ?>
+                        <a href="logout.php" class="btn btn-danger">
+                            <i class="fas fa-sign-out-alt"></i> Logout
+                        </a>
+                    <?php else: ?>
+                        <a href="login.php" class="btn btn-outline-light me-2">Login</a>
+                        <a href="signup.php" class="btn btn-primary">Sign Up</a>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="hero" style="background-image: linear-gradient(rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.7)), url('https://assets.nflxext.com/ffe/siteui/vlv3/9d3533b2-0e2b-40b2-95e0-ecd7979cc88b/2b5a349c-2b31-4e99-bc02-64b5a6b80d66/US-en-20240311-popsignuptwoweeks-perspective_alpha_website_large.jpg');">
+        <div class="container hero-content">
+            <h1>My Watchlist</h1>
+            <p>Your saved movies and TV shows</p>
+        </div>
+    </div>
+
+    <div class="container">
+        <h3 class="section-title">Your Saved Items</h3>
+        
+        <?php if (empty($watchlistItems)): ?>
+            <div class="empty-watchlist">
+                <i class="fas fa-bookmark"></i>
+                <h3>Your watchlist is empty</h3>
+                <p>Add movies and TV shows to your watchlist to watch them later</p>
+                <a href="main.php" class="btn btn-primary mt-3">Browse Movies</a>
+                <a href="shows.php" class="btn btn-primary mt-3 ms-2">Browse TV Shows</a>
+            </div>
+        <?php else: ?>
+            <div class="watchlist-grid">
+                <div class="row">
+                    <?php foreach ($watchlistItems as $item): ?>
+                        <div class="col-lg-3 col-md-4 col-sm-6 mb-4 watchlist-item">
+                            <div class="watchlist-card h-100">
+                                <span class="item-badge"><?= strtoupper($item['item_type']) ?></span>
+                                <div class="poster-container">
+                                    <img src="<?= $item['item_type'] === 'movie' ? 'images/' . htmlspecialchars($item['poster']) : htmlspecialchars($item['poster']) ?>" class="card-img-top img-fluid" alt="<?= htmlspecialchars($item['title']) ?>">
+                                </div>
+                                <div class="card-overlay"></div>
+                                <div class="card-body">
+                                    <h5 class="card-title"><?= htmlspecialchars($item['title']) ?></h5>
+                                    <p class="card-text"><span class="rating">★ <?= htmlspecialchars($item['rating']) ?></span>/10</p>
+                                    <p class="card-text year-info"><?= htmlspecialchars($item['year']) ?> | <?= htmlspecialchars($item['genre']) ?></p>
+                                    <div class="d-flex justify-content-between mt-3">
+                                        <a href="<?= htmlspecialchars($item['trailer_link']) ?>" target="_blank" class="btn btn-sm btn-watch">
+                                            <i class="fas fa-play"></i> Trailer
+                                        </a>
+                                        <form method="post" action="remove_from_watchlist.php">
+                                            <input type="hidden" name="item_id" value="<?= $item['item_id'] ?>">
+                                            <input type="hidden" name="item_type" value="<?= $item['item_type'] ?>">
+                                            <button type="submit" class="btn btn-sm btn-remove" title="Remove from Watchlist">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <footer>
+        <div class="container">
+            <div class="row">
+                <div class="col-md-3">
+                    <h5>STREAMFLIX</h5>
+                    <p>The best streaming platform for movies and TV shows. Watch anywhere, anytime.</p>
+                </div>
+                <div class="col-md-3">
+                    <h5>Navigation</h5>
+                    <ul class="list-unstyled">
+                        <li><a href="main.php">Movies</a></li>
+                        <li><a href="shows.php">TV Shows</a></li>
+                        <!-- <li><a href="#">Movies</a></li> -->
+                        <li><a href="watchlist.php">My Watchlist</a></li>
+                    </ul>
+                </div>
+                <div class="col-md-3">
+                    <h5>Legal</h5>
+                    <ul class="list-unstyled">
+                        <li><a href="#">Privacy Policy</a></li>
+                        <li><a href="#">Terms of Service</a></li>
+                    </ul>
+                </div>
+                <div class="col-md-3">
+                    <h5>Help</h5>
+                    <ul class="list-unstyled">
+                        <li><a href="faq.html">FAQ</a></li>
+                        <li><a href="conatcat.html">Contact Us</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="text-center mt-4">
+                <p class="text-muted">© 2023 StreamFlix. All rights reserved.</p>
+            </div>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
